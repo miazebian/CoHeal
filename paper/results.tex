@@ -1,0 +1,559 @@
+\section{Results}
+\label{sec:results}
+
+Each subsection below answers one question. It opens with the answer in one sentence (\textbf{Finding}),
+then gives the evidence and states what the evidence does \emph{not} show. All results come from our
+simulator and are synthetic; Section~\ref{sec:limitations} lists what this implies.
+
+% ------------------------------------------------------------------------------------------------
+\subsection{What was evaluated}
+\label{sec:setup-evaluated}
+
+\textbf{Systems.} Learned policies were evaluated in the five-UAV system of Fig.~1. Two recovery agents
+are active: R1 on D4 and its peer R2 on D2. A Recovery Seed sits on D5. Each agent depends on its host's
+radio, compute and power and on a command path. The rule-based experiments (H5 and the placement experiment)
+use automatically generated systems of 12, 24 and 48 UAVs in two families: \emph{diverse}, where the
+agents have alternative command paths, and \emph{shared-risk}, where they share one command hub.
+
+\textbf{Failure suites.} Table~\ref{tab:terms} defines every suite and setting used below.
+
+\begin{table}[t]
+  \centering
+  \caption{Terms used in the results.}
+  \label{tab:terms}
+  \footnotesize
+  \begin{tabular}{@{}p{0.27\columnwidth}p{0.66\columnwidth}@{}}
+    \hline
+    Term & Meaning \\
+    \hline
+    \multicolumn{2}{@{}l}{\emph{Failure suites (5-UAV system)}} \\
+    Base & ordinary infrastructure faults, plus loss of R1's host and gray failures \\
+    5-UAV variants & R1 or R2 lost, gray failures and blocked paths, on topology variants \\
+    Own-dependency (D) & the assigned agent loses its own radio, compute or power while its host stays alive;
+      \emph{seen}/\emph{unseen}: of a type used / never used in training; \emph{decoy}: nothing fails \\
+    Gray failure & host alive, but a prerequisite of the agent is dead \\
+    \hline
+    \multicolumn{2}{@{}l}{\emph{Settings}} \\
+    R & a command that cannot be executed is rejected immediately, at no cost \\
+    A & only CoHeal has Recovery Seeds (baselines cannot rebuild an agent) \\
+    B & gray failures are withheld from training \\
+    C2 & a command from an agent that cannot act holds its locks for 2\,s, as an unanswered command would \\
+    \hline
+    \multicolumn{2}{@{}l}{\emph{Arms}} \\
+    CoHeal & QMIX with dependency mask, dependency observations and Seeds \\
+    QMIX & plain QMIX \\
+    MATRA-adapted & QMIX with dynamic agent representations and a liveness mask \\
+    GDRR-adapted & central PPO controller; \emph{immortal} (assumed never to fail),
+      \emph{on R1} (co-hosted with R1), \emph{replicated}, \emph{protected} \\
+    Dependency rule & deterministic rule: act only if the agent's own prerequisites hold; reference, not learned \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\textbf{Fairness.} All learned arms received the same training budget (1{,}200 episodes), the same
+observations, actions and faults, and the same Recovery-Seed hardware, except in setting A. Baselines were
+adapted to the common environment and differ from their published configurations.
+
+\textbf{Protocol.} Configurations were chosen on validation data by one pre-declared rule. The selected
+checkpoints, code and case manifests were then frozen and hashed, and ten hypotheses (H1--H5) were declared.
+Each frozen checkpoint was evaluated \emph{once} on held-out cases generated with fresh seeds: 96 cases per
+suite, with 8 training seeds (6 in settings A--C2). The placement experiment (Section~\ref{sec:res-placement})
+was frozen and evaluated in the same way, on 30 fresh generated systems.
+
+\textbf{Statistics.} The main outcome is mission loss (Eq.~\eqref{eq:mission-loss}): outage-seconds over a 14\,s
+horizon, where lower is better. Unrecovered cases are kept and count as the full horizon. Learned-arm
+differences use a two-level bootstrap (10{,}000 replicates: training seeds, then paired cases). Generated-system
+differences use a system-level bootstrap, because the generated system is the independent unit. A claim is
+\emph{confirmed} only if its 95\% confidence interval (CI) excludes zero in the pre-declared direction.
+W/T/L counts the cases (or systems) where CoHeal wins, ties or loses.
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ1: Does losing the recovery agent hurt, and do Recovery Seeds fix it?}
+\label{sec:res-rq1}
+
+\textbf{Finding: Yes. When the recovery agent is lost, rebuilding it from a Seed reduces mission loss by
+1.8--6.4 outage-seconds, and the Seed is the component responsible.}
+
+All ten pre-declared tests were confirmed (Table~\ref{tab:heldout}, Fig.~\ref{fig:forest}).
+\begin{itemize}
+  \item \emph{Recovering the recoverer (H1).} When R1 is lost, CoHeal has 2.03 fewer outage-seconds than a
+    GDRR controller co-hosted with R1 ($[-2.80,-1.23]$; 23 wins, 8 ties, 1 loss).
+  \item \emph{Across settings (H3).} The advantage holds in all four settings, from $-1.84$ (B) to $-6.40$
+    (A, where baselines cannot rebuild).
+  \item \emph{The Seed is the cause (H2).} Removing only the Seed from CoHeal costs 0.92 (5-UAV variants) and
+    0.59 (base) outage-seconds.
+  \item \emph{Larger systems (H5).} On 60 generated systems of 12--48 UAVs, the decentralised Seed architecture
+    beats the co-hosted central controller in every system ($-0.29$).
+\end{itemize}
+\emph{What this does not show.} H5 is almost deterministic: the gap equals a fixed re-planning delay that does
+not depend on topology. Its narrow CI reflects low variation, not strong evidence; it shows only that the result
+is not specific to particular systems.
+
+\begin{table}[t]
+  \centering
+  \caption{Pre-declared held-out tests (mission loss, CoHeal minus comparator; outage-seconds; negative favours
+  CoHeal).}
+  \label{tab:heldout}
+  \footnotesize
+  \begin{tabular}{@{}llrc@{}}
+    \hline
+    Test & Comparator, cases & $\Delta$ [95\% CI] & W/T/L \\
+    \hline
+    H1  & GDRR on R1, R1 lost (5-UAV)        & $-2.03$ [$-2.80$, $-1.23$] & 23/8/1 \\
+    H2a & CoHeal w/o Seed, 5-UAV variants    & $-0.92$ [$-1.34$, $-0.52$] & 17/67/12 \\
+    H2b & CoHeal w/o Seed, base              & $-0.59$ [$-1.07$, $-0.16$] & 71/17/8 \\
+    H3  & GDRR on R1, Seed coord., R         & $-1.97$ [$-2.81$, $-1.12$] & 13/0/3 \\
+    H3  & \quad setting A                    & $-6.40$ [$-7.24$, $-5.51$] & 16/0/0 \\
+    H3  & \quad setting B                    & $-1.84$ [$-2.67$, $-0.95$] & 13/0/3 \\
+    H3  & \quad setting C2                   & $-1.90$ [$-2.73$, $-1.03$] & 13/0/3 \\
+    H4a & CoHeal w/o dependency, D, C2       & $-3.50$ [$-4.80$, $-2.08$] & 72/0/24 \\
+    H4b & MATRA-adapted, D, C2               & $-2.89$ [$-3.97$, $-1.83$] & 80/16/0 \\
+    H5  & GDRR rule on R1, 12--48 UAVs       & $-0.29$ [$-0.30$, $-0.27$] & 60/0/0$^\dagger$ \\
+    \hline
+    \multicolumn{4}{@{}l}{\scriptsize W/T/L: case wins/ties/losses; $^\dagger$systems. All ten CIs exclude 0.}
+  \end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_heldout_forest.pdf}
+  \caption{The ten pre-declared held-out tests (mission loss, CoHeal minus comparator; negative favours CoHeal).
+  Points are means; bars are 95\% CIs (two-level bootstrap over training seeds and cases; H5: system-level).}
+  \label{fig:forest}
+\end{figure*}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ2: Where should Recovery Seeds be placed?}
+\label{sec:res-placement}
+
+\textbf{Finding: Solving the minimum-cost placement problem (Eq.~\eqref{eq:placement}) beats both a hand-fixed
+Seed and random placement, at lower cost, and the greedy heuristic (Eq.~\eqref{eq:greedy}) is as good as the
+exact solution.}
+
+\emph{Design.} On each of 30 held-out generated systems (12/24/48 UAVs, both families), Seeds were placed
+using only the design failure set $F_R$, which is known before the mission. $F_R$ contains: loss of R1's
+host, compute or power; loss of the command hub; failure of each zone of neighbouring UAVs; and R1's host
+together with each other zone. Every UAV except the mission endpoints and R1's host could hold a Seed, at a
+synthetic cost $c_s\in\{1,2,3\}$. Six arms differ \emph{only} in placement:
+\begin{itemize}
+  \item no Seed;
+  \item one Seed on a fixed host chosen without dependency analysis (FIXED);
+  \item random placement with the same number of Seeds as the exact solution (RANDOM, 20 draws);
+  \item greedy placement (Eq.~\eqref{eq:greedy});
+  \item exact placement (Eq.~\eqref{eq:placement}, binary ILP);
+  \item one extra always-on agent instead of Seeds.
+\end{itemize}
+All arms use the same dependency rule and the same activation model. Each system was then hit by 18 sampled
+faults: zone failures with correlation $\rho\in\{0,0.5,1\}$, plus random node and resource losses. These
+faults are \emph{not} drawn from $F_R$. The pre-declared tests (P1--P3) use the faults in which R1 is lost.
+
+\emph{Results} (Table~\ref{tab:placement}, Fig.~\ref{fig:placement}):
+\begin{itemize}
+  \item \emph{All three pre-declared tests were confirmed.} Exact placement reduced mission loss by 0.24
+    relative to random placement (P1: $[-0.33,-0.15]$; 22/3/5 systems) and by 0.14 relative to the fixed Seed
+    (P2: $[-0.26,-0.03]$; 15/12/3). It restored 8.9 percentage points more of R1's tasks than random
+    placement (P3: $[+5.5,+12.4]$).
+  \item \emph{Placement matters, not just having Seeds.} Random placement used more Seed cost (3.32 vs.\ 1.87)
+    and still did worse, because it covered only 52\% of the design scenarios.
+  \item \emph{The gain is largest on faults outside the design set.} There, exact placement restored 65\% of
+    R1's tasks, against 45\% for FIXED and RANDOM.
+  \item \emph{Greedy is enough.} Greedy found the optimal cost in 30 of 30 systems, and the two did not differ
+    in outcome ($-0.006$ $[-0.04,+0.03]$). The ILP solved in under 0.02\,s at 48 UAVs. Most of the time
+    (27\,s at 48 UAVs) goes into computing the coverage coefficients $\alpha_{sF}$
+    (Eq.~\eqref{eq:alpha}), not into the solver.
+\end{itemize}
+
+\emph{What this does not show.}
+\begin{itemize}
+  \item An extra always-on agent placed on the best host had \emph{lower} mission loss than exact Seed
+    placement ($+0.28$ $[+0.07,+0.46]$ in its favour). It is not better on faults outside $F_R$ (51\% vs.\
+    65\% of R1's tasks restored), and it costs far more (Section~\ref{sec:res-cost}).
+  \item In shared-risk systems with 12 and 24 UAVs there was no detectable gain. When every agent depends on
+    one hub, no placement can help.
+  \item 37 design scenarios (across 30 systems) could not be covered by any placement. They are reported as
+    unrecoverable through reconstruction (Eq.~\eqref{eq:survivable}), not dropped.
+  \item Recovery in this experiment is rule-based, not learned. Seed costs and failure probabilities are
+    assumptions.
+\end{itemize}
+
+\begin{table}[t]
+  \centering
+  \caption{Seed placement on 30 held-out generated systems (faults in which R1 is lost; per-system means).}
+  \label{tab:placement}
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \hline
+    Arm & Seeds & Cost & $F_R$ cov. & Loss & R1 tasks & outside $F_R$ \\
+    \hline
+    No Seed          & 0   & 0    & 0.00 & 5.77 & 48\% & 28\% \\
+    Fixed Seed       & 1   & 2.00 & 0.91 & 5.34 & 63\% & 46\% \\
+    Random           & 1.6 & 3.32 & 0.52 & 5.44 & 59\% & 45\% \\
+    Greedy           & 1.6 & 1.87 & 1.00 & 5.21 & 68\% & 61\% \\
+    \textbf{Exact (ILP)} & 1.6 & \textbf{1.87} & \textbf{1.00} & 5.20 & \textbf{68\%} & \textbf{65\%} \\
+    Extra agent$^\ast$ & -- & -- & -- & \textbf{4.93} & 64\% & 51\% \\
+    \hline
+    \multicolumn{7}{@{}p{0.95\columnwidth}@{}}{\scriptsize Loss: outage-seconds. R1 tasks: share of R1's
+    tasks restored. Outside $F_R$: same, on faults not in the design set. $^\ast$One always-on agent; its
+    resource cost is not on the Seed cost scale (Section~\ref{sec:res-cost}).}
+  \end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=.9\textwidth]{figures/fig_placement.pdf}
+  \caption{Seed placement on 30 held-out generated systems. Left: mission loss when R1 is lost. Right: share
+  of R1's tasks restored, for all R1-lost faults (filled) and for faults outside the design set $F_R$ (open).
+  Bars are 95\% CIs across systems. The pre-declared comparisons are paired by system and are tighter than these
+  per-arm intervals (P1--P3 in the text).}
+  \label{fig:placement}
+\end{figure*}
+
+\emph{Deadlock and survivability prediction.} For each fault we also ran the bounded recovery-reachability
+search (Eqs.~\eqref{eq:reach}--\eqref{eq:deadlock}). Over 540 faults it reported a deadlock in 174 faults
+with no Seed, 119 with the fixed Seed and 97 with exact placement. 4--7 searches reached the search bound and
+are reported as inconclusive. No fault classified as a deadlock was restored in simulation. The survivability
+predicted by Eq.~\eqref{eq:ars} agreed with the simulated outcome (a rebuild followed by restoration of R1's
+tasks) in 313 of 362 faults (86\%) for exact placement and 324 of 362 (90\%) for the fixed Seed. The errors
+go both ways, because the static check ignores timing, locks and energy.
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ3: When does modelling the agent's own dependencies help?}
+\label{sec:res-rq3}
+
+\textbf{Finding: Only when a failed attempt is costly. Then CoHeal clearly beats every learned baseline; when
+failed attempts are rejected at no cost, a learner without dependency awareness does equally well.}
+
+The own-dependency suite (Fig.~\ref{fig:expd}) isolates this question. The assigned agent loses its radio,
+compute or power while its host stays alive, and the correct response is for the healthy peer to take over.
+Every arm receives the same status of these resources. CoHeal differs only in using them as a hard
+constraint, in its action mask and its `operational' flag.
+\begin{itemize}
+  \item \emph{Setting R (failure costs nothing).} CoHeal ties with its ablation without dependency awareness
+    ($+0.44$ $[-0.18,+1.09]$) and with MATRA-adapted ($+0.16$ $[-0.52,+0.84]$).
+  \item \emph{Setting C2 (failure holds locks for 2\,s).} CoHeal beats the ablation by 3.50 (H4a) and
+    MATRA-adapted by 2.89 (H4b). Without the mask, an agent that cannot act keeps issuing commands that block
+    the task. Most training seeds of those arms never learn to recover. CoHeal's results are identical in R
+    and C2, because its mask never issues such a command.
+  \item \emph{The same mechanism without learning.} The deterministic rule with dependency checks has mission
+    loss 2.87 in both settings. Without the checks, its loss rises from 2.87 (R) to 5.65 (C2).
+  \item \emph{Failed commands.} In every suite, CoHeal issues 0.02--0.08 failed (rejected) commands per case,
+    against 0.3--5.0 for the baselines (Fig.~\ref{fig:rejections}). This holds even where mission loss ties.
+    It was not pre-declared and is reported as exploratory.
+\end{itemize}
+
+\emph{Why the learned policies tie in setting R.} The mask removes infeasible actions, but it does not choose
+among the feasible ones; that choice is made by the same QMIX learner in CoHeal and MATRA-adapted. MATRA
+observes the same dependency status and, given enough training on the same failure types, learns from the
+reward to avoid futile actions. In setting R a futile action costs one decision step, so it barely affects
+mission loss. The mask is therefore a shortcut to the correct behaviour: on development data CoHeal solved all
+validation cases by episode 100, against episode 200 for MATRA-adapted. It is not information the baseline
+lacks.
+
+\emph{What this does not show.}
+\begin{itemize}
+  \item On failure types never seen in training, CoHeal is not better than its ablation ($-0.61$
+    $[-2.14,+1.13]$ in C2) and recovers only about a third of them.
+  \item The learned CoHeal is worse than the deterministic rule (5.26 vs.\ 2.87).
+  \item In the base suite, removing only the mask ($+0.20$ $[-0.00,+0.45]$) or only the dependency observations
+    ($-0.01$ $[-0.35,+0.32]$) makes no detectable difference.
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_experiment_d.pdf}
+  \caption{Own-dependency suite (held-out). Seen/unseen: the assigned agent loses one of its own prerequisites,
+  of a type used or never used in training; decoy: nothing fails. Bars: mean mission loss; whiskers: 95\% CI
+  across training seeds; dashed: deterministic dependency rule. Dependency awareness matters when a failed command
+  is costly (C2), not when it is rejected at once (R).}
+  \label{fig:expd}
+\end{figure*}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig_rejections.pdf}
+  \caption{Failed (rejected) commands per case, held-out (mean over training seeds). CoHeal's dependency mask keeps
+  an agent that cannot act from issuing commands. Exploratory (not pre-declared).}
+  \label{fig:rejections}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ4: How does CoHeal compare with the baselines on all metrics?}
+\label{sec:res-rq4}
+
+\textbf{Finding: CoHeal is clearly better when the recovery agent is lost or failed attempts are costly, and
+ties with MATRA-adapted in ordinary failures.}
+
+Table~\ref{tab:metrics} reports the remaining metrics for the two scenarios that motivate CoHeal; the other
+suites are in the supplementary tables. These comparisons are secondary: only mission loss was pre-declared.
+\begin{itemize}
+  \item \emph{Recovery time and success follow mission loss.} When R1 or R2 is lost (5-UAV variants), CoHeal
+    recovers 13--15 percentage points more cases than every GDRR placement and is 1.3--2.2\,s faster. When
+    failed commands are costly (D, C2), it recovers 34--61 points more than MATRA-adapted, QMIX and the
+    ablation, and ties GDRR-immortal.
+  \item \emph{Ordinary failures.} With equal Seed hardware, CoHeal and MATRA-adapted tie in every base setting
+    and in the 5-UAV variants (e.g.\ R: $+0.13$ $[-0.15,+0.41]$).
+  \item \emph{Communication.} CoHeal sends slightly more bytes where it recovers more cases, because a completed
+    recovery action exchanges more messages.
+  \item \emph{Energy.} In this simulator, energy equals the recovery rate (one unit per completed relay
+    assignment), so it is not reported as a cost.
+\end{itemize}
+\emph{What this does not show.} In cases where the assigned agent can still act, CoHeal is slightly but
+significantly worse than both GDRR placements ($+0.53$ to $+0.70$). Our interpretation, not tested here, is
+that the conservative mask delays an agent whose status is not yet confirmed.
+
+\begin{table}[t]
+  \centering
+  \caption{Secondary metrics, held-out (mean over seeds and cases).}
+  \label{tab:metrics}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lrrrr@{}}
+    \hline
+    Arm & Loss & Recovered & Time (s) & Rejected/case \\
+    \hline
+    \multicolumn{5}{@{}l}{\emph{5-UAV variants, setting R (96 cases)}} \\
+    CoHeal              & 5.55 & 0.67 & 7.35 & \textbf{0.04} \\
+    MATRA-adapted       & \textbf{5.49} & \textbf{0.67} & \textbf{7.26} & 0.30 \\
+    QMIX                & 6.57 & 0.58 & 8.70 & 0.36 \\
+    GDRR (immortal)     & 6.54 & 0.53 & 8.66 & 2.86 \\
+    GDRR (on R1)        & 7.17 & 0.51 & 9.52 & 2.34 \\
+    GDRR (replicated)   & 6.66 & 0.54 & 8.83 & 3.25 \\
+    \hline
+    \multicolumn{5}{@{}l}{\emph{Own-dependency suite, setting C2 (96 cases)}} \\
+    CoHeal              & \textbf{5.26} & \textbf{0.67} & \textbf{7.01} & \textbf{0.02} \\
+    CoHeal w/o dependency & 8.76 & 0.26 & 11.68 & 1.25 \\
+    MATRA-adapted       & 8.15 & 0.34 & 10.87 & 0.49 \\
+    QMIX                & 10.13 & 0.06 & 13.51 & 1.25 \\
+    GDRR (immortal)     & 5.77 & 0.59 & 7.70 & 2.92 \\
+    Dependency rule$^\ast$ & 2.87 & 1.00 & 3.82 & 0.91 \\
+    \hline
+    \multicolumn{5}{@{}p{0.9\columnwidth}@{}}{\scriptsize Bold: best learned arm (CoHeal and MATRA-adapted tie in
+    the 5-UAV variants). $^\ast$Deterministic reference, not learned. Time: unrecovered cases count as 14\,s.}
+  \end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ5: Does AI-level degradation hurt recovery, and does the health-aware response help?}
+\label{sec:res-aihealth}
+
+\textbf{Finding: Moderate and severe degradation of the learned policy increases mission loss. The health-aware
+response removes this loss and costs nothing when the policy is healthy. Mild degradation is neither reliably
+harmful nor reliably repaired.}
+
+\emph{How the policy was degraded.} We degraded the frozen CoHeal policy without changing the infrastructure,
+the faults or the masks, on reserved cases (48 cases $\times$ 8 training seeds). Three kinds of degradation
+were used:
+\begin{itemize}
+  \item noise on the weights (W), at 0.1, 0.3 and 1.0 of each tensor's standard deviation;
+  \item corruption of the observations (O), with 10\% and 30\% of fields corrupted;
+  \item a distribution shift (S): failure types never seen in training.
+\end{itemize}
+
+\emph{How the response works.} The response implemented and tested here has two parts.
+\begin{itemize}
+  \item A weight-integrity check compares the policy against the hash of the frozen artifact. On a mismatch,
+    the agent reloads the trusted copy that is stored with the Recovery Seed.
+  \item An observation-drift score (Eq.~\eqref{eq:aihealth}, $D_i>\theta_D$; $\theta_D$ fixed on intact
+    validation data) hands that decision to the dependency rule.
+\end{itemize}
+The performance branch of Eq.~\eqref{eq:aihealth} ($P_i<P_i^{\mathrm{ref}}-\delta$) was not exercised.
+
+\emph{Results} (Fig.~\ref{fig:aihealth}; health-aware minus raw policy):
+\begin{itemize}
+  \item \emph{Weights.} Damage at 0.3 and 1.0 raised loss by $+0.82$ and $+2.14$. The response removed it
+    completely ($-0.82$, $-2.14$). Noise at 0.1 was harmless ($+0.05$, CI includes 0).
+  \item \emph{Observations.} 10\% and 30\% corruption raised loss by $+0.26$ and $+0.57$. The response
+    reduced the 30\% case ($-0.46$ $[-0.78,-0.19]$) but not significantly the 10\% case ($-0.14$
+    $[-0.31,+0.01]$).
+  \item \emph{Distribution shift.} The response reduced mission loss on unseen failure types from 9.04 to 3.23
+    ($-5.81$ $[-6.78,-4.63]$; 18/18 cases).
+  \item \emph{Healthy policy.} No false alarm and no cost ($+0.00$ $[-0.07,+0.07]$).
+\end{itemize}
+
+\emph{What this does not show.}
+\begin{itemize}
+  \item Under observation corruption and shift, the health-aware response performs exactly like always using
+    the dependency rule. The benefit comes from falling back to a verified rule, and the monitor's role is to
+    decide \emph{when} to fall back. Only under weight damage is reloading the trusted policy better than
+    always using the rule (5.63 vs.\ 5.73). This is co-recovery of the AI component itself.
+  \item The pre-declared no-cost criterion for shift (upper CI $\le +0.3$) was not met ($[-0.82,+0.82]$),
+    although the paired differences were exactly zero in all 240 episodes. The width comes from the bootstrap
+    resampling training seeds independently per arm.
+  \item Detection of weight damage is exact by construction, because it is a hash comparison.
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=.85\textwidth]{figures/fig_ai_health.pdf}
+  \caption{AI-level degradation of the frozen CoHeal policy (reserved cases, 8 training seeds; bands: 95\% CI across
+  seeds). The health-aware response (weight-integrity check with trusted reload; observation-drift fallback to the
+  dependency rule) removes the loss caused by moderate and severe degradation; mild observation corruption (10\%)
+  is not significantly mitigated.}
+  \label{fig:aihealth}
+\end{figure*}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ6: Are the explanations correct and faithful?}
+\label{sec:res-xai}
+
+\textbf{Finding: Every checkable dependency-trace claim was correct, and the Shapley attributions identify
+inputs the policy actually uses. We did not test whether operators find the explanations useful.}
+
+\emph{Dependency traces.} For every decision of the frozen CoHeal policy (21{,}504 decisions on reserved cases),
+the trace records:
+\begin{itemize}
+  \item the agent's operational status and its unmet prerequisites;
+  \item the mask status of every action, with the condition that blocked it;
+  \item the chosen action, with its Q-values.
+\end{itemize}
+Each claim was checked automatically against the simulator's ground truth at that step. Of 52{,}368 claims,
+50{,}168 could be checked, and all were correct (0 wrong; exact 95\% CI for the error rate $[0,0.0001]$). The
+other 2{,}200 were correctly reported as \emph{unknown}, because the evidence had not yet been delivered. A
+trace costs a median of 1.1\,ms per decision (laptop). The trace uses the same dependency logic as the mask, so
+this shows the explanations are faithful to the mechanism. It does not show they are useful to operators.
+
+\emph{Shapley attributions.} For 300 decisions with at least two feasible actions, we attributed the preference
+score $g=Q(a^\ast)-Q(a^{\mathrm{alt}})$ (Eq.~\eqref{eq:pref}) to the observation fields. We used permutation
+Shapley values with 200 permutations, about 0.09\,s per explanation. The attributions passed three checks:
+\begin{itemize}
+  \item \emph{Additivity} (Eq.~\eqref{eq:shap}) held to within $1.6\times10^{-7}$.
+  \item \emph{Stability.} Rankings were stable across permutation seeds (median Spearman 1.00).
+  \item \emph{Faithfulness.} Setting the top-$k$ attributed fields to the baseline reduced $g$ far more than
+    setting $k$ random fields (Fig.~\ref{fig:shap}; $k=3$: $+0.044$ $[+0.040,+0.048]$).
+\end{itemize}
+The most influential fields were the operational flag, the D4$\rightarrow$D5 link, task status, the peer's route
+offer, and the agents' own compute, radio and power status. The field \texttt{ai\_health} also ranks high. In
+this environment it is a fixed synthetic value that marks the original R1 process, so its attribution reflects
+instance identity, not a measured health signal.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig_shap_deletion.pdf}
+  \caption{Faithfulness of Shapley attributions (300 decisions): drop in the preference score $g$ when the top-$k$
+  attributed fields, or $k$ random fields, are set to the baseline observation.}
+  \label{fig:shap}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{RQ7: Is a dormant Seed worth it compared with an extra always-on agent?}
+\label{sec:res-cost}
+
+\textbf{Finding: An extra always-on agent restores slightly faster but reserves about 110$\times$ more memory and
+107$\times$ more CPU. Which option is better depends on how often agents fail and how scarce on-board compute is.
+Both of these are assumptions, not measurements.}
+
+\emph{Measured and simulated inputs.}
+\begin{itemize}
+  \item \emph{Recovery} (simulated). On development and validation systems, losing all recovery agents was never
+    recovered without a backup (0/540 faults). Both the Seed and an extra agent recovered every one (540/540).
+    The extra agent was faster, because it needs no 1.54\,s activation. It saved 1.59 outage-seconds per
+    all-agents-lost event, and 0.38--0.43 per host crash or gray failure.
+  \item \emph{Costs} (measured on a laptop, Python implementation). The extra agent costs 12.5 extra CPU-seconds
+    per mission hour at 10 decisions/s, and it reserves 179.5\,MB of memory against 1.6\,MB for a Seed.
+\end{itemize}
+
+\emph{Break-even.} With $\lambda$ the assumed value of one CPU-second in outage-seconds, Eq.~\eqref{eq:breakeven}
+gives the failure rate $p^\ast$ above which the extra agent pays off (Fig.~\ref{fig:breakeven}). For
+all-agents-lost events, $p^\ast$ is 0.08, 0.79 and 7.9 events per mission hour at $\lambda=0.01$, $0.1$ and $1$.
+For milder events it is about four times higher.
+
+\emph{What this does not show.} $p^\ast$ prices CPU only. Memory is a hard capacity limit: under the tight memory
+budget we tested, the extra agent did not fit at all. Real failure rates and $\lambda$ are unknown, and the costs
+were not measured on UAV hardware.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig_break_even.pdf}
+  \caption{Break-even failure rate (Eq.~\eqref{eq:breakeven}) of an extra always-on agent versus a dormant Seed, at
+  10 decisions/s. Above a line the extra agent pays off; below it the Seed is the cheaper protection. $\lambda$ and
+  failure rates are assumed; CPU cost was measured on a laptop. Bands: range over the measured CPU cost and loss.}
+  \label{fig:breakeven}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{Ablations}
+\label{sec:res-ablation}
+
+Table~\ref{tab:ablation} collects the effect of removing each CoHeal component. A positive value means that
+removing the component increases mission loss.
+
+\begin{table}[t]
+  \centering
+  \caption{Ablations: change in mission loss when a component is removed (outage-seconds; held-out).}
+  \label{tab:ablation}
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}p{0.30\columnwidth}p{0.36\columnwidth}r@{}}
+    \hline
+    Removed & Where & Effect [95\% CI] \\
+    \hline
+    Recovery Seed & 5-UAV variants / base & $+0.92$ / $+0.59$ \\
+    Optimised placement $\rightarrow$ fixed & generated, R1 lost & $+0.14$ [$+0.03$, $+0.26$] \\
+    Optimised placement $\rightarrow$ random & generated, R1 lost & $+0.24$ [$+0.15$, $+0.33$] \\
+    Dependency awareness & own-dep., C2 & $+3.50$ [$+2.08$, $+4.80$] \\
+    Dependency awareness & own-dep., R & $-0.44$ [$-1.09$, $+0.18$] \\
+    Mask only & base, R & $-0.20$ [$-0.45$, $+0.00$] \\
+    Dependency obs.\ only & base, R & $+0.01$ [$-0.32$, $+0.35$] \\
+    AI-health response & weights 1.0 / 0.3 & $+2.14$ / $+0.82$ \\
+    AI-health response & obs.\ 30\% / shift & $+0.46$ / $+5.81$ \\
+    AI-health response & healthy policy & $0.00$ [$-0.07$, $+0.07$] \\
+    Learning (use rule) & own-dep., C2 & $-2.39$ (rule better) \\
+    \hline
+    \multicolumn{3}{@{}p{0.95\columnwidth}@{}}{\scriptsize Effects whose CI includes 0 are null. The last row compares
+    learned CoHeal (5.26) with the deterministic rule (2.87).}
+  \end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------------------------
+\subsection{Summary of claims}
+\label{sec:res-summary}
+
+Table~\ref{tab:claims} states which claims the evidence supports. CoHeal's contribution lies in the design of the
+recovery plane: rebuilding the recovery agent from Seeds, placing Seeds by survivability, and checking the
+health of the AI component. It does not lie in a better learning algorithm; the learned policies match or trail
+the deterministic dependency rule, which CoHeal therefore uses as its verified fallback.
+
+\begin{table}[t]
+  \centering
+  \caption{Which claims the held-out evidence supports.}
+  \label{tab:claims}
+  \footnotesize
+  \begin{tabular}{@{}p{0.62\columnwidth}p{0.31\columnwidth}@{}}
+    \hline
+    Claim & Status \\
+    \hline
+    Losing the recovery agent hurts; Seeds restore it (H1--H3) & Supported \\
+    Seed architecture holds at 12--48 UAVs (H5) & Supported (near-deterministic) \\
+    Optimised placement beats fixed and random (P1--P3) & Supported \\
+    Greedy placement matches the exact optimum & Supported (30/30) \\
+    Modelling the agent's own dependencies helps & Only if failed attempts are costly (H4) \\
+    CoHeal decides better than MATRA-adapted in ordinary failures & Not supported (tie) \\
+    Generalises to unseen failure types & Not supported \\
+    Health-aware response removes AI-degradation loss & Supported for moderate/severe; not for mild \\
+    Explanations correct and faithful & Supported; usefulness not tested \\
+    Seed cheaper than an extra agent & Depends on assumed failure rate and $\lambda$ \\
+    \hline
+  \end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------------------------
+\section{Limitations}
+\label{sec:limitations}
+\begin{itemize}
+  \item \emph{Synthetic data.} All results come from our simulator; communication was not simulated with ns-3.
+    Seed costs, failure probabilities and $\lambda$ are assumptions. CPU and memory costs were measured on a
+    laptop, not on UAV hardware.
+  \item \emph{Scale of the learned experiments.} Learned policies were evaluated in the five-UAV system only.
+    The 12--48-UAV experiments use the deterministic rule. The two-swarm configuration was not evaluated.
+  \item \emph{Authority.} Recovery authority is supplied as an input. Quorum, leases and fencing were not
+    implemented, so split-brain safety under partitions, false failure suspicion and Seed isolation (failure
+    category five) are not evaluated.
+  \item \emph{Health states.} Operational health was used as a binary flag. The DEGRADED state of
+    Eq.~\eqref{eq:ophealth} and the performance branch of Eq.~\eqref{eq:aihealth} were not exercised.
+  \item \emph{Optimistic Seed selection.} In the placement experiment, each surviving Seed verified its candidate
+    configuration against the post-fault state before activation. This is the same for all arms, but it is more
+    optimistic than purely local estimation.
+  \item \emph{Baselines.} QMIX, MATRA and GDRR were adapted to our environment and differ from their published
+    configurations.
+\end{itemize}

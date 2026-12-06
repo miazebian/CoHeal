@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coheal-research"
+version = "0.1.0"
+description = "Early offline prototype for dependency-aware multi-agent recovery research"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Research prototype; no license granted"}
+authors = [{name = "CoHeal Research Team"}]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8"]
+qmix = ["torch>=2.4,<3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
